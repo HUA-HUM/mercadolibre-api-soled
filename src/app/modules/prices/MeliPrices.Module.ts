@@ -1,7 +1,14 @@
 import { BullModule } from '@nestjs/bullmq';
 import { Module } from '@nestjs/common';
 import { McpController } from 'src/app/controllers/mcp/Mcp.Controller';
+import {
+  McpOAuthController,
+  McpOAuthMetadataController,
+} from 'src/app/controllers/mcp-oauth/McpOAuth.Controller';
 import { PriceChangesProcessor } from 'src/app/processors/prices/PriceChangesProcessor';
+import { McpOAuthService } from 'src/app/services/mcp-oauth/McpOAuthService';
+import { RedisMcpOAuthStore } from 'src/app/services/mcp-oauth/McpOAuthStore';
+import { readMcpOAuthConfig } from 'src/app/services/mcp-oauth/mcpOAuthConfig';
 import { PriceChangePlanService } from 'src/app/services/prices/PriceChangePlanService';
 import {
   PRICE_CHANGES_QUEUE,
@@ -21,11 +28,17 @@ import { buildRedisConnection } from './redisConnection';
     }),
     BullModule.registerQueue({ name: PRICE_CHANGES_QUEUE }),
   ],
-  controllers: [McpController],
+  controllers: [McpController, McpOAuthMetadataController, McpOAuthController],
   providers: [
     PriceChangePlanService,
     PriceChangeQueueService,
     PriceChangesProcessor,
+    McpOAuthService,
+    {
+      provide: 'McpOAuthConfig',
+      useFactory: () => readMcpOAuthConfig(process.env),
+    },
+    { provide: 'IMcpOAuthStore', useClass: RedisMcpOAuthStore },
     {
       provide: 'IMeliItemPricesRepository',
       useClass: MeliItemPricesRepository,
