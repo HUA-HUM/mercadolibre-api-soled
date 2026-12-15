@@ -12,6 +12,7 @@ import { ApiExcludeController } from '@nestjs/swagger';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import type { Request, Response } from 'express';
 import { timingSafeEqual } from 'node:crypto';
+import { McpOAuthService } from 'src/app/services/mcp-oauth/McpOAuthService';
 import { PriceChangePlanService } from 'src/app/services/prices/PriceChangePlanService';
 import { PriceChangeQueueService } from 'src/app/services/prices/PriceChangeQueueService';
 import { createMcpServer } from './createMcpServer';
@@ -33,7 +34,8 @@ export function isAuthorized(
 
 /**
  * MCP server for Claude (Streamable HTTP, stateless: one server per request).
- * Uses its own token, not x-internal-api-key, because these tools change
+ * Accepts an OAuth access token (Claude connectors) or the fixed MCP_TOKEN
+ * (Claude Code with a header), never x-internal-api-key: these tools change
  * prices and should be revocable on their own.
  */
 @ApiExcludeController()
@@ -44,15 +46,20 @@ export class McpController {
   constructor(
     private readonly planService: PriceChangePlanService,
     private readonly queueService: PriceChangeQueueService,
+    private readonly oauth: McpOAuthService,
   ) {}
 
   @Post()
   async handle(@Req() req: Request, @Res() res: Response): Promise<void> {
-    if (!isAuthorized(req.headers.authorization, process.env.MCP_TOKEN)) {
+    if (!(await this.hasAccess(req.headers.authorization))) {
+      // resource_metadata is how Claude finds where to log in (RFC 9728).
+      const challenge = this.oauth.config
+        ? `Bearer resource_metadata="${this.oauth.config.issuer}/.well-known/oauth-protected-resource/mcp"`
+        : 'Bearer realm="mercadolibre-api-mcp"';
       res
         .status(HttpStatus.UNAUTHORIZED)
-        .set('WWW-Authenticate', 'Bearer realm="mercadolibre-api-mcp"')
-        .json(rpcError(-32001, 'Falta el token del MCP o es incorrecto.'));
+        .set('WWW-Authenticate', challenge)
+        .json(rpcError(-32001, 'Falta el acceso al MCP o venció.'));
       return;
     }
 
@@ -79,6 +86,13 @@ export class McpController {
           .json(rpcError(-32603, 'Error interno'));
       }
     }
+  }
+
+  private async hasAccess(header: string | undefined): Promise<boolean> {
+    if (isAuthorized(header, process.env.MCP_TOKEN)) return true;
+    return header?.startsWith('Bearer ')
+      ? this.oauth.isValidAccessToken(header.slice('Bearer '.length).trim())
+      : false;
   }
 
   // Stateless server: no SSE stream to open and no session to close.
