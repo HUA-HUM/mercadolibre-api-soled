@@ -106,6 +106,34 @@ describe('MeliApiException', () => {
       });
     });
 
+    it('never passes on an access token that ML echoes back in its message', () => {
+      const axiosError = meliAxiosError(404, {
+        error: 'not_found',
+        message:
+          "No static resource x for request 'https://api.mercadolibre.com/x?access_token=APP_USR-123-abc&caller.id=1'",
+      });
+
+      const body = MeliApiException.fromAxiosError(axiosError).getResponse();
+
+      expect(JSON.stringify(body)).not.toContain('APP_USR-123-abc');
+      expect(JSON.stringify(body)).toContain('access_token=[oculto]');
+    });
+
+    it('falls back to the code field ML uses for policy blocks', () => {
+      const axiosError = meliAxiosError(403, {
+        status: 403,
+        code: 'PA_UNAUTHORIZED_RESULT_FROM_POLICIES',
+        message: 'At least one policy returned UNAUTHORIZED.',
+        blocked_by: 'PolicyAgent',
+      });
+
+      expect(
+        MeliApiException.fromAxiosError(axiosError).getResponse(),
+      ).toMatchObject({
+        code: 'PA_UNAUTHORIZED_RESULT_FROM_POLICIES',
+      });
+    });
+
     it('maps a network/timeout error (no response) to an upstream-timeout 502', () => {
       const axiosError = new AxiosError('timeout of 15000ms exceeded');
       axiosError.response = undefined;

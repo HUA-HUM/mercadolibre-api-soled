@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { redactSecrets } from './MeliApiException';
 
 export class MeliHttpErrorHandler {
   static handle(error: unknown): null {
@@ -11,15 +12,16 @@ export class MeliHttpErrorHandler {
         status === 403 || // métricas no disponibles / permisos
         status === 404 // recurso inexistente
       ) {
+        const data = error.response?.data as { message?: string } | undefined;
         console.warn(
-          `[MELI API] ${status} – ${error.response?.data?.message ?? 'No data'}`,
+          `[MELI API] ${status} – ${redactSecrets(data?.message ?? 'No data')}`,
         );
         return null;
       }
 
       // 🔴 Errores reales
       throw new Error(
-        `[MELI API ERROR] ${status ?? 'UNKNOWN'} – ${error.message}`,
+        `[MELI API ERROR] ${status ?? 'UNKNOWN'} – ${redactSecrets(error.message)}`,
       );
     }
 

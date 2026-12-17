@@ -18,6 +18,17 @@ export interface MeliErrorBody {
   cause: MeliErrorCause[];
 }
 
+/**
+ * Some ML 404s echo the whole request URL, access_token included, in their
+ * message: never let it reach a caller or a log.
+ */
+export function redactSecrets(text: string): string {
+  return text.replace(
+    /(access_token|refresh_token|client_secret)=[^&\s'"]+/gi,
+    '$1=[oculto]',
+  );
+}
+
 function mapMlStatusToHttpStatus(mlStatus: number): number {
   if (mlStatus === 404) return HttpStatus.NOT_FOUND;
   if (mlStatus >= 500) return HttpStatus.BAD_GATEWAY;
@@ -59,12 +70,17 @@ export class MeliApiException extends HttpException {
 
     const status = error.response.status;
     const body = error.response.data as
-      | { message?: string; error?: string; cause?: MeliErrorCause[] }
+      | {
+          message?: string;
+          error?: string;
+          code?: string;
+          cause?: MeliErrorCause[];
+        }
       | undefined;
 
     const cause = Array.isArray(body?.cause) ? body.cause : [];
-    const code = cause[0]?.code ?? body?.error ?? 'meli_error';
-    const message = body?.message ?? error.message;
+    const code = cause[0]?.code ?? body?.error ?? body?.code ?? 'meli_error';
+    const message = redactSecrets(body?.message ?? error.message);
 
     return MeliApiException.fromMeliError(
       status,

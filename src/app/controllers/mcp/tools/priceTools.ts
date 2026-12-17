@@ -1,6 +1,4 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
-import { Logger } from '@nestjs/common';
 import { z } from 'zod';
 import {
   MAX_ITEMS_PER_BATCH,
@@ -12,6 +10,13 @@ import {
   PriceChangePlan,
   PriceChangeRequest,
 } from 'src/core/entitis/mercadolibre/prices/PriceChange';
+import {
+  READ_ONLY,
+  WRITE,
+  canWrite,
+  runTool,
+  type ToolContext,
+} from './toolKit';
 
 export interface PriceToolDeps {
   planService: PriceChangePlanService;
@@ -20,14 +25,6 @@ export interface PriceToolDeps {
 
 const MAX_LOOKUP_REFS = 50;
 const MAX_ROWS = 100;
-const logger = new Logger('McpPriceTools');
-
-const READ_ONLY = {
-  readOnlyHint: true,
-  destructiveHint: false,
-  idempotentHint: true,
-  openWorldHint: true,
-} as const;
 
 const changeShape = {
   modo: z
@@ -137,28 +134,10 @@ function describePlan(plan: PriceChangePlan) {
   };
 }
 
-async function runTool(
-  tool: string,
-  handler: () => Promise<unknown>,
-): Promise<CallToolResult> {
-  try {
-    const data = await handler();
-    return { content: [{ type: 'text', text: JSON.stringify(data) }] };
-  } catch (error) {
-    const known = error instanceof PriceChangeInputError;
-    if (!known) {
-      logger.error(`${tool}: ${(error as Error)?.message ?? String(error)}`);
-    }
-    const message = known
-      ? (error as Error).message
-      : 'Falló la consulta a MercadoLibre. Probá de nuevo en unos minutos.';
-    return { content: [{ type: 'text', text: message }], isError: true };
-  }
-}
-
 export function registerPriceTools(
   server: McpServer,
   deps: PriceToolDeps,
+  context: ToolContext,
 ): void {
   server.registerTool(
     'ver_precios',
@@ -213,39 +192,36 @@ export function registerPriceTools(
       ),
   );
 
-  server.registerTool(
-    'encolar_cambio_precios',
-    {
-      title: 'Encolar cambio de precios',
-      description:
-        'Cambia los precios en MercadoLibre: recalcula con los precios de este momento (igual que la previsualización) y encola el lote. Solo después de que el usuario confirme la previsualización. Ojo: volver a encolar un porcentaje lo aplica otra vez sobre el precio ya cambiado. Devuelve el lote_id para seguirlo con estado_cambio_precios.',
-      inputSchema: changeShape,
-      annotations: {
-        readOnlyHint: false,
-        destructiveHint: true,
-        idempotentHint: false,
-        openWorldHint: true,
+  if (canWrite(context)) {
+    server.registerTool(
+      'encolar_cambio_precios',
+      {
+        title: 'Encolar cambio de precios',
+        description:
+          'Cambia los precios en MercadoLibre: recalcula con los precios de este momento (igual que la previsualización) y encola el lote. Solo después de que el usuario confirme la previsualización. Ojo: volver a encolar un porcentaje lo aplica otra vez sobre el precio ya cambiado. Devuelve el lote_id para seguirlo con estado_cambio_precios.',
+        inputSchema: changeShape,
+        annotations: WRITE,
       },
-    },
-    (args) =>
-      runTool('encolar_cambio_precios', async () => {
-        const plan = await deps.planService.plan(toRequest(args));
-        if (plan.items.length === 0) {
+      (args) =>
+        runTool('encolar_cambio_precios', async () => {
+          const plan = await deps.planService.plan(toRequest(args));
+          if (plan.items.length === 0) {
+            return {
+              encolado: false,
+              motivo: 'No hay precios para cambiar.',
+              ...describePlan(plan),
+            };
+          }
+          const loteId = await deps.queueService.enqueue(plan);
           return {
-            encolado: false,
-            motivo: 'No hay precios para cambiar.',
-            ...describePlan(plan),
+            encolado: true,
+            lote_id: loteId,
+            ...summarizePlan(plan),
+            siguiente_paso: 'Consultá estado_cambio_precios con este lote_id.',
           };
-        }
-        const loteId = await deps.queueService.enqueue(plan);
-        return {
-          encolado: true,
-          lote_id: loteId,
-          ...summarizePlan(plan),
-          siguiente_paso: 'Consultá estado_cambio_precios con este lote_id.',
-        };
-      }),
-  );
+        }),
+    );
+  }
 
   server.registerTool(
     'estado_cambio_precios',

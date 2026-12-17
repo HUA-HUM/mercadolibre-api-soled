@@ -37,11 +37,18 @@ class MemoryStore implements IMcpOAuthStore {
   }
 }
 
-function serviceWith(store: IMcpOAuthStore, password = PASSWORD) {
+const READ_PASSWORD = 'clave-de-solo-lectura';
+
+function serviceWith(
+  store: IMcpOAuthStore,
+  password = PASSWORD,
+  readPassword: string | undefined = READ_PASSWORD,
+) {
   return new McpOAuthService(
     readMcpOAuthConfig({
       MCP_PUBLIC_URL: 'https://meli.test/',
       MCP_LOGIN_PASSWORD: password,
+      MCP_READ_PASSWORD: readPassword,
     }),
     store,
   );
@@ -65,11 +72,11 @@ async function startLogin(service: McpOAuthService, redirectUri = CALLBACK) {
   return { clientId: client.client_id, requestId: result.request.requestId };
 }
 
-async function getCode(service: McpOAuthService) {
+async function getCode(service: McpOAuthService, password = PASSWORD) {
   const { clientId, requestId } = await startLogin(service);
   const result = await service.login({
     request_id: requestId,
-    password: PASSWORD,
+    password,
   });
   if (result.kind !== 'redirect') throw new Error('expected a redirect');
   const url = new URL(result.url);
@@ -99,9 +106,50 @@ describe('McpOAuthService', () => {
 
     const tokens = await service.exchange(codeGrant(clientId, code));
 
-    expect(await service.isValidAccessToken(tokens.access_token)).toBe(true);
-    expect(await service.isValidAccessToken('mpa_inventado')).toBe(false);
-    expect(await service.isValidAccessToken(tokens.refresh_token)).toBe(false);
+    expect(await service.accessOf(tokens.access_token)).toBe('write');
+    expect(await service.accessOf('mpa_inventado')).toBeNull();
+    expect(await service.accessOf(tokens.refresh_token)).toBeNull();
+  });
+
+  it('gives read-only access with the read password', async () => {
+    const { clientId, code } = await getCode(service, READ_PASSWORD);
+    const tokens = await service.exchange(codeGrant(clientId, code));
+
+    expect(await service.accessOf(tokens.access_token)).toBe('read');
+  });
+
+  it('keeps read access after a refresh', async () => {
+    const { clientId, code } = await getCode(service, READ_PASSWORD);
+    const first = await service.exchange(codeGrant(clientId, code));
+
+    const second = await service.exchange({
+      grant_type: 'refresh_token',
+      client_id: clientId,
+      refresh_token: first.refresh_token,
+    });
+
+    expect(await service.accessOf(second.access_token)).toBe('read');
+  });
+
+  it('changing the write password does not disconnect read-only users', async () => {
+    const { clientId, code } = await getCode(service, READ_PASSWORD);
+    const tokens = await service.exchange(codeGrant(clientId, code));
+
+    const changed = serviceWith(store, 'otra-clave-bien-larga');
+
+    expect(await changed.accessOf(tokens.access_token)).toBe('read');
+  });
+
+  it('ignores a read password that is too short or equal to the write one', () => {
+    for (const readPassword of ['corta', PASSWORD]) {
+      const config = readMcpOAuthConfig({
+        MCP_PUBLIC_URL: 'https://meli.test',
+        MCP_LOGIN_PASSWORD: PASSWORD,
+        MCP_READ_PASSWORD: readPassword,
+      });
+      expect(config?.keys.read).toBeNull();
+      expect(config?.keys.write).toEqual(expect.any(String));
+    }
   });
 
   it('never stores the tokens themselves', async () => {
@@ -112,6 +160,7 @@ describe('McpOAuthService', () => {
     expect(stored).not.toContain(tokens.access_token);
     expect(stored).not.toContain(tokens.refresh_token);
     expect(stored).not.toContain(PASSWORD);
+    expect(stored).not.toContain(READ_PASSWORD);
   });
 
   it('rejects a wrong password and lets the person retry', async () => {
@@ -167,8 +216,8 @@ describe('McpOAuthService', () => {
 
     const second = await service.exchange(refresh);
 
-    expect(await service.isValidAccessToken(second.access_token)).toBe(true);
-    expect(await service.isValidAccessToken(first.access_token)).toBe(false);
+    expect(await service.accessOf(second.access_token)).toBe('write');
+    expect(await service.accessOf(first.access_token)).toBeNull();
     await expect(service.exchange(refresh)).rejects.toBeInstanceOf(
       McpOAuthError,
     );
@@ -179,7 +228,7 @@ describe('McpOAuthService', () => {
     const tokens = await service.exchange(codeGrant(clientId, code));
     const changed = serviceWith(store, 'otra-clave-bien-larga');
 
-    expect(await changed.isValidAccessToken(tokens.access_token)).toBe(false);
+    expect(await changed.accessOf(tokens.access_token)).toBeNull();
     await expect(
       changed.exchange({
         grant_type: 'refresh_token',
