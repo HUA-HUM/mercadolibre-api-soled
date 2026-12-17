@@ -9,11 +9,14 @@ export interface McpOAuthConfig {
   /** The MCP url, as people paste it into Claude. */
   resource: string;
   /**
-   * Derived from the login password. Stored with every token, so changing
-   * the password disconnects everyone.
+   * Derived from each login password and stored with every token, so
+   * changing a password disconnects whoever logged in with it.
    */
-  passwordKey: string;
+  keys: Record<McpAccess, string | null>;
 }
+
+/** read: only tools that change nothing. write: every tool. */
+export type McpAccess = 'read' | 'write';
 
 export function derivePasswordKey(password: string): string {
   return scryptSync(password, 'meli-mcp-oauth', 32).toString('hex');
@@ -47,6 +50,30 @@ export function readMcpOAuthConfig(
   return {
     issuer: origin,
     resource: `${origin}/mcp`,
-    passwordKey: derivePasswordKey(password),
+    keys: {
+      write: derivePasswordKey(password),
+      read: readPasswordKey(env.MCP_READ_PASSWORD, password),
+    },
   };
+}
+
+/** The read-only password is optional; a bad one turns off only read access. */
+function readPasswordKey(
+  readPassword: string | undefined,
+  writePassword: string,
+): string | null {
+  if (!readPassword) return null;
+  const skip = (reason: string) => {
+    new Logger('McpOAuth').warn(`Clave de solo lectura apagada: ${reason}`);
+    return null;
+  };
+  if (readPassword.length < MIN_PASSWORD_LENGTH) {
+    return skip(
+      `MCP_READ_PASSWORD necesita al menos ${MIN_PASSWORD_LENGTH} caracteres`,
+    );
+  }
+  if (readPassword === writePassword) {
+    return skip('MCP_READ_PASSWORD es igual a MCP_LOGIN_PASSWORD');
+  }
+  return derivePasswordKey(readPassword);
 }

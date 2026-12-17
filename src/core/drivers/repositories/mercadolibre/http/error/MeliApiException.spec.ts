@@ -106,6 +106,21 @@ describe('MeliApiException', () => {
       });
     });
 
+    it('falls back to the code field ML uses for policy blocks', () => {
+      const axiosError = meliAxiosError(403, {
+        status: 403,
+        code: 'PA_UNAUTHORIZED_RESULT_FROM_POLICIES',
+        message: 'At least one policy returned UNAUTHORIZED.',
+        blocked_by: 'PolicyAgent',
+      });
+
+      expect(
+        MeliApiException.fromAxiosError(axiosError).getResponse(),
+      ).toMatchObject({
+        code: 'PA_UNAUTHORIZED_RESULT_FROM_POLICIES',
+      });
+    });
+
     it('maps a network/timeout error (no response) to an upstream-timeout 502', () => {
       const axiosError = new AxiosError('timeout of 15000ms exceeded');
       axiosError.response = undefined;

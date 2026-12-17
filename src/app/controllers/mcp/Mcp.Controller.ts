@@ -13,6 +13,8 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import type { Request, Response } from 'express';
 import { timingSafeEqual } from 'node:crypto';
 import { McpOAuthService } from 'src/app/services/mcp-oauth/McpOAuthService';
+import type { McpAccess } from 'src/app/services/mcp-oauth/mcpOAuthConfig';
+import { MeliReadService } from 'src/app/services/mcp/MeliReadService';
 import { PriceChangePlanService } from 'src/app/services/prices/PriceChangePlanService';
 import { PriceChangeQueueService } from 'src/app/services/prices/PriceChangeQueueService';
 import { createMcpServer } from './createMcpServer';
@@ -47,11 +49,13 @@ export class McpController {
     private readonly planService: PriceChangePlanService,
     private readonly queueService: PriceChangeQueueService,
     private readonly oauth: McpOAuthService,
+    private readonly meli: MeliReadService,
   ) {}
 
   @Post()
   async handle(@Req() req: Request, @Res() res: Response): Promise<void> {
-    if (!(await this.hasAccess(req.headers.authorization))) {
+    const access = await this.accessOf(req.headers.authorization);
+    if (!access) {
       // resource_metadata is how Claude finds where to log in (RFC 9728).
       const challenge = this.oauth.config
         ? `Bearer resource_metadata="${this.oauth.config.issuer}/.well-known/oauth-protected-resource/mcp"`
@@ -63,10 +67,14 @@ export class McpController {
       return;
     }
 
-    const server = createMcpServer({
-      planService: this.planService,
-      queueService: this.queueService,
-    });
+    const server = createMcpServer(
+      {
+        planService: this.planService,
+        queueService: this.queueService,
+        meli: this.meli,
+      },
+      { access },
+    );
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
       enableJsonResponse: true,
@@ -88,11 +96,14 @@ export class McpController {
     }
   }
 
-  private async hasAccess(header: string | undefined): Promise<boolean> {
-    if (isAuthorized(header, process.env.MCP_TOKEN)) return true;
+  /** The fixed MCP_TOKEN predates the two passwords and keeps full access. */
+  private async accessOf(
+    header: string | undefined,
+  ): Promise<McpAccess | null> {
+    if (isAuthorized(header, process.env.MCP_TOKEN)) return 'write';
     return header?.startsWith('Bearer ')
-      ? this.oauth.isValidAccessToken(header.slice('Bearer '.length).trim())
-      : false;
+      ? this.oauth.accessOf(header.slice('Bearer '.length).trim())
+      : null;
   }
 
   // Stateless server: no SSE stream to open and no session to close.

@@ -3,6 +3,8 @@ import type { MeliWriteOptions } from 'src/core/drivers/repositories/mercadolibr
 
 export interface IMeliHttpClient {
   get<T>(path: string, config?: AxiosRequestConfig): Promise<T | null>;
+  /** Throws MeliApiException on any ML error instead of returning null. */
+  getStrict<T>(path: string, config?: AxiosRequestConfig): Promise<T>;
   post<T>(
     path: string,
     body: unknown,

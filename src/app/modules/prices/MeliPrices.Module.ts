@@ -6,6 +6,7 @@ import {
   McpOAuthMetadataController,
 } from 'src/app/controllers/mcp-oauth/McpOAuth.Controller';
 import { PriceChangesProcessor } from 'src/app/processors/prices/PriceChangesProcessor';
+import { MeliReadService } from 'src/app/services/mcp/MeliReadService';
 import { McpOAuthService } from 'src/app/services/mcp-oauth/McpOAuthService';
 import { RedisMcpOAuthStore } from 'src/app/services/mcp-oauth/McpOAuthStore';
 import { readMcpOAuthConfig } from 'src/app/services/mcp-oauth/mcpOAuthConfig';
@@ -34,6 +35,7 @@ import { buildRedisConnection } from './redisConnection';
     PriceChangeQueueService,
     PriceChangesProcessor,
     McpOAuthService,
+    MeliReadService,
     {
       provide: 'McpOAuthConfig',
       useFactory: () => readMcpOAuthConfig(process.env),

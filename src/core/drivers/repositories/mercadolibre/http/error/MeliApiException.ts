@@ -59,11 +59,16 @@ export class MeliApiException extends HttpException {
 
     const status = error.response.status;
     const body = error.response.data as
-      | { message?: string; error?: string; cause?: MeliErrorCause[] }
+      | {
+          message?: string;
+          error?: string;
+          code?: string;
+          cause?: MeliErrorCause[];
+        }
       | undefined;
 
     const cause = Array.isArray(body?.cause) ? body.cause : [];
-    const code = cause[0]?.code ?? body?.error ?? 'meli_error';
+    const code = cause[0]?.code ?? body?.error ?? body?.code ?? 'meli_error';
     const message = body?.message ?? error.message;
 
     return MeliApiException.fromMeliError(

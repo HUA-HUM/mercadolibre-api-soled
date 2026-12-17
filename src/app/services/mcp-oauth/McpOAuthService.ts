@@ -6,7 +6,11 @@ import {
   timingSafeEqual,
 } from 'node:crypto';
 import type { IMcpOAuthStore } from './McpOAuthStore';
-import { derivePasswordKey, type McpOAuthConfig } from './mcpOAuthConfig';
+import {
+  derivePasswordKey,
+  type McpAccess,
+  type McpOAuthConfig,
+} from './mcpOAuthConfig';
 
 export const MCP_SCOPE = 'mcp';
 const ACCESS_SECONDS = 60 * 60;
@@ -42,11 +46,13 @@ export interface AuthorizationRequest {
 }
 
 interface Code extends AuthorizationRequest {
+  access: McpAccess;
   passwordKey: string;
 }
 
 interface Grant {
   clientId: string;
+  access: McpAccess;
   passwordKey: string;
 }
 
@@ -138,7 +144,8 @@ function withParams(
 /**
  * Minimal OAuth 2.1 server so the MCP can be added as a connector in Claude:
  * dynamic registration, authorization code with PKCE and rotating refresh
- * tokens. There are no users: whoever knows MCP_LOGIN_PASSWORD gets access.
+ * tokens. There are no users: MCP_LOGIN_PASSWORD gives full access and
+ * MCP_READ_PASSWORD, if set, read-only access.
  */
 @Injectable()
 export class McpOAuthService {
@@ -273,10 +280,14 @@ export class McpOAuthService {
     // before checking so parallel guesses can't slip past it.
     const attempts = await this.store.increment('logins', LOGINS_SECONDS);
     if (attempts > MAX_LOGINS) return { kind: 'locked', request };
-    const password = (text(body, 'password') ?? '').slice(0, 200);
-    if (!sameText(derivePasswordKey(password), config.passwordKey)) {
-      return { kind: 'wrong_password', request };
-    }
+    const passwordKey = derivePasswordKey(
+      (text(body, 'password') ?? '').slice(0, 200),
+    );
+    const access = (['write', 'read'] as const).find((candidate) => {
+      const key = config.keys[candidate];
+      return key !== null && sameText(passwordKey, key);
+    });
+    if (!access) return { kind: 'wrong_password', request };
 
     if (!(await this.store.take(key))) {
       throw new InvalidAuthorizationError(
@@ -284,7 +295,7 @@ export class McpOAuthService {
       );
     }
     const code = newToken('mpc_');
-    const stored: Code = { ...request, passwordKey: config.passwordKey };
+    const stored: Code = { ...request, access, passwordKey };
     await this.store.set(`code:${hash(code)}`, stored, CODE_SECONDS);
     return {
       kind: 'redirect',
@@ -317,10 +328,15 @@ export class McpOAuthService {
     }
   }
 
-  async isValidAccessToken(token: string): Promise<boolean> {
-    if (!this.config || !token.startsWith('mpa_')) return false;
+  /** What a token can do, or null if it's unknown, expired or its password changed. */
+  async accessOf(token: string): Promise<McpAccess | null> {
+    if (!token.startsWith('mpa_')) return null;
     const grant = await this.store.get<Grant>(`access:${hash(token)}`);
-    return grant !== null && grant.passwordKey === this.config.passwordKey;
+    return grant && this.isCurrent(grant) ? grant.access : null;
+  }
+
+  private isCurrent(grant: { access: McpAccess; passwordKey: string }) {
+    return this.config?.keys[grant.access] === grant.passwordKey;
   }
 
   private async fromCode(client: Client, body: Fields): Promise<TokenResponse> {
@@ -335,7 +351,7 @@ export class McpOAuthService {
       !verifier ||
       stored.clientId !== client.clientId ||
       stored.redirectUri !== text(body, 'redirect_uri') ||
-      stored.passwordKey !== this.requireConfig().passwordKey ||
+      !this.isCurrent(stored) ||
       !sameText(
         createHash('sha256').update(verifier).digest('base64url'),
         stored.codeChallenge,
@@ -346,7 +362,7 @@ export class McpOAuthService {
         'El código no es válido, venció o ya se usó.',
       );
     }
-    return this.issue(client);
+    return this.issue(client, stored);
   }
 
   private async fromRefresh(
@@ -359,7 +375,7 @@ export class McpOAuthService {
     if (
       !grant ||
       grant.clientId !== client.clientId ||
-      grant.passwordKey !== this.requireConfig().passwordKey ||
+      !this.isCurrent(grant) ||
       !(await this.store.take(key))
     ) {
       throw new McpOAuthError(
@@ -368,15 +384,19 @@ export class McpOAuthService {
       );
     }
     await this.store.delete(`access:${grant.accessHash}`);
-    return this.issue(client);
+    return this.issue(client, grant);
   }
 
-  private async issue(client: Client): Promise<TokenResponse> {
+  private async issue(
+    client: Client,
+    from: { access: McpAccess; passwordKey: string },
+  ): Promise<TokenResponse> {
     const access = newToken('mpa_');
     const refresh = newToken('mpr_');
     const grant: Grant = {
       clientId: client.clientId,
-      passwordKey: this.requireConfig().passwordKey,
+      access: from.access,
+      passwordKey: from.passwordKey,
     };
     const refreshGrant: RefreshGrant = { ...grant, accessHash: hash(access) };
     await Promise.all([

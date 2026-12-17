@@ -43,6 +43,23 @@ export class MeliHttpClient {
   }
 
   /**
+   * Read that, unlike get(), never turns a 400/403/404 into null: it throws
+   * MeliApiException with ML's status and cause, and retries 429/5xx.
+   */
+  async getStrict<T>(url: string, config?: AxiosRequestConfig): Promise<T> {
+    const token = await this.getWriteToken();
+    return this.executeWrite<T>(() =>
+      this.client.get<T>(url, {
+        ...config,
+        headers: {
+          Authorization: `Bearer ${token}`,
+          ...(config?.headers ?? {}),
+        },
+      }),
+    );
+  }
+
+  /**
    * Writes never return null: on failure they throw MeliApiException with
    * ML's normalized status/code/cause. Never swallow errors here — callers
    * (coresa-api) need the real cause to decide whether to retry or surface it.
