@@ -106,6 +106,19 @@ describe('MeliApiException', () => {
       });
     });
 
+    it('never passes on an access token that ML echoes back in its message', () => {
+      const axiosError = meliAxiosError(404, {
+        error: 'not_found',
+        message:
+          "No static resource x for request 'https://api.mercadolibre.com/x?access_token=APP_USR-123-abc&caller.id=1'",
+      });
+
+      const body = MeliApiException.fromAxiosError(axiosError).getResponse();
+
+      expect(JSON.stringify(body)).not.toContain('APP_USR-123-abc');
+      expect(JSON.stringify(body)).toContain('access_token=[oculto]');
+    });
+
     it('falls back to the code field ML uses for policy blocks', () => {
       const axiosError = meliAxiosError(403, {
         status: 403,
