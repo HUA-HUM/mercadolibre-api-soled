@@ -1,7 +1,11 @@
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { Logger } from '@nestjs/common';
 import type { McpAccess } from 'src/app/services/mcp-oauth/mcpOAuthConfig';
-import { MeliApiException } from 'src/core/drivers/repositories/mercadolibre/http/error/MeliApiException';
+import { ReportFailedError } from 'src/app/services/mcp/reports/McpReportsService';
+import {
+  MeliApiException,
+  redactSecrets,
+} from 'src/core/drivers/repositories/mercadolibre/http/error/MeliApiException';
 import { PriceChangeInputError } from 'src/core/entitis/mercadolibre/prices/PriceChange';
 
 /** One per HTTP request: who is calling. */
@@ -73,6 +77,9 @@ export async function runTool(
       message = error.message;
     } else if (error instanceof MeliApiException) {
       message = describeMeliError(error);
+    } else if (error instanceof ReportFailedError) {
+      // The reason is the message the job failed with, possibly from ML.
+      message = `El reporte falló (${redactSecrets(error.message).replace(/\.$/, '')}). Probá de nuevo en unos minutos.`;
     } else {
       logger.error(`${tool}: ${(error as Error)?.message ?? String(error)}`);
       message =

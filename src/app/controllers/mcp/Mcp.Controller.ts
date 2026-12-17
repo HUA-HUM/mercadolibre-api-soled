@@ -3,6 +3,7 @@ import {
   Delete,
   Get,
   HttpStatus,
+  Inject,
   Logger,
   Post,
   Req,
@@ -15,6 +16,8 @@ import { timingSafeEqual } from 'node:crypto';
 import { McpOAuthService } from 'src/app/services/mcp-oauth/McpOAuthService';
 import type { McpAccess } from 'src/app/services/mcp-oauth/mcpOAuthConfig';
 import { MeliReadService } from 'src/app/services/mcp/MeliReadService';
+import type { IMcpStore } from 'src/app/services/mcp/McpStore';
+import { McpReportsService } from 'src/app/services/mcp/reports/McpReportsService';
 import { PriceChangePlanService } from 'src/app/services/prices/PriceChangePlanService';
 import { PriceChangeQueueService } from 'src/app/services/prices/PriceChangeQueueService';
 import { createMcpServer } from './createMcpServer';
@@ -50,6 +53,8 @@ export class McpController {
     private readonly queueService: PriceChangeQueueService,
     private readonly oauth: McpOAuthService,
     private readonly meli: MeliReadService,
+    private readonly reports: McpReportsService,
+    @Inject('IMcpStore') private readonly store: IMcpStore,
   ) {}
 
   @Post()
@@ -72,6 +77,8 @@ export class McpController {
         planService: this.planService,
         queueService: this.queueService,
         meli: this.meli,
+        reports: this.reports,
+        store: this.store,
       },
       { access },
     );

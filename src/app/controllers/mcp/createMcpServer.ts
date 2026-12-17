@@ -1,5 +1,6 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { MeliReadService } from 'src/app/services/mcp/MeliReadService';
+import { registerSalesTools, type SalesToolDeps } from './tools/salesTools';
 import { registerAccountTools } from './tools/accountTools';
 import {
   registerCatalogReadTools,
@@ -11,7 +12,7 @@ import { type PriceToolDeps, registerPriceTools } from './tools/priceTools';
 import { registerPromotionReadTools } from './tools/promotionReadTools';
 import type { ToolContext } from './tools/toolKit';
 
-export interface McpToolDeps extends PriceToolDeps {
+export interface McpToolDeps extends PriceToolDeps, SalesToolDeps {
   meli: MeliReadService;
 }
 
@@ -23,6 +24,8 @@ Precios (ver_precios, previsualizar_cambio_precios, encolar_cambio_precios, esta
 3. estado_cambio_precios con el lote_id para ver cómo terminó.
 - precio_final por MLA o SKU, o porcentaje sobre el precio actual (redondeado al peso). Un SKU con publicaciones a precios distintos no acepta precio_final.
 - "aplicados" = ML tiene el precio nuevo; "no_aplicados" = ML respondió bien pero dejó otro precio; "fallidos" = ML rechazó el cambio.
+
+Ventas, cargos y reportes: leen Mercado Libre en vivo. Los pesados (cargos de un período, ventas por provincia o logística, publicaciones sin ventas, períodos largos) pueden responder status "calculando": esperá un minuto y repetí la misma llamada con los mismos parámetros.
 
 Consultas: usá las herramientas específicas primero. Si ninguna cubre la pregunta, search_ml_api y después ml_api_request.
 
@@ -43,5 +46,6 @@ export function createMcpServer(
   registerPromotionReadTools(server, deps.meli);
   registerLogisticsReadTools(server, deps.meli);
   registerPostSaleReadTools(server, deps.meli);
+  registerSalesTools(server, deps, context);
   return server;
 }

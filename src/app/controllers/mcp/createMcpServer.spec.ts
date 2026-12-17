@@ -21,8 +21,10 @@ describe('createMcpServer', () => {
 
     expect(read).not.toContain('encolar_cambio_precios');
     expect(write).toContain('encolar_cambio_precios');
-    expect(write.filter((name) => !read.includes(name))).toEqual([
+    expect(write.filter((name) => !read.includes(name)).sort()).toEqual([
+      'confirm_sku_costs',
       'encolar_cambio_precios',
+      'preview_sku_costs',
     ]);
   });
 
