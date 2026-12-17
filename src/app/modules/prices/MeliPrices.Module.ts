@@ -7,6 +7,12 @@ import {
 } from 'src/app/controllers/mcp-oauth/McpOAuth.Controller';
 import { PriceChangesProcessor } from 'src/app/processors/prices/PriceChangesProcessor';
 import { MeliReadService } from 'src/app/services/mcp/MeliReadService';
+import { RedisMcpStore } from 'src/app/services/mcp/McpStore';
+import {
+  MCP_REPORTS_QUEUE,
+  McpReportsService,
+} from 'src/app/services/mcp/reports/McpReportsService';
+import { McpReportsProcessor } from 'src/app/services/mcp/reports/McpReportsProcessor';
 import { McpOAuthService } from 'src/app/services/mcp-oauth/McpOAuthService';
 import { RedisMcpOAuthStore } from 'src/app/services/mcp-oauth/McpOAuthStore';
 import { readMcpOAuthConfig } from 'src/app/services/mcp-oauth/mcpOAuthConfig';
@@ -28,6 +34,7 @@ import { buildRedisConnection } from './redisConnection';
       useFactory: () => ({ connection: buildRedisConnection() }),
     }),
     BullModule.registerQueue({ name: PRICE_CHANGES_QUEUE }),
+    BullModule.registerQueue({ name: MCP_REPORTS_QUEUE }),
   ],
   controllers: [McpController, McpOAuthMetadataController, McpOAuthController],
   providers: [
@@ -36,6 +43,9 @@ import { buildRedisConnection } from './redisConnection';
     PriceChangesProcessor,
     McpOAuthService,
     MeliReadService,
+    McpReportsService,
+    McpReportsProcessor,
+    { provide: 'IMcpStore', useClass: RedisMcpStore },
     {
       provide: 'McpOAuthConfig',
       useFactory: () => readMcpOAuthConfig(process.env),
