@@ -8,6 +8,7 @@ import {
 import { PriceChangesProcessor } from 'src/app/processors/prices/PriceChangesProcessor';
 import { MeliReadService } from 'src/app/services/mcp/MeliReadService';
 import { RedisMcpStore } from 'src/app/services/mcp/McpStore';
+import { ListingEditService } from 'src/app/services/mcp/listings/ListingEditService';
 import {
   MCP_REPORTS_QUEUE,
   McpReportsService,
@@ -44,6 +45,7 @@ import { buildRedisConnection } from './redisConnection';
     McpOAuthService,
     MeliReadService,
     McpReportsService,
+    ListingEditService,
     McpReportsProcessor,
     { provide: 'IMcpStore', useClass: RedisMcpStore },
     {

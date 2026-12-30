@@ -14,6 +14,9 @@ export interface IMcpStore {
   hset(hash: string, values: Record<string, unknown>): Promise<void>;
   hget<T>(hash: string, fields: string[]): Promise<(T | null)[]>;
   hlen(hash: string): Promise<number>;
+  /** Newest first, keeping at most `max` entries: edit history. */
+  push(list: string, value: string, max: number): Promise<void>;
+  range(list: string, count: number): Promise<string[]>;
 }
 
 @Injectable()
@@ -60,5 +63,17 @@ export class RedisMcpStore implements IMcpStore, OnModuleDestroy {
 
   async hlen(hash: string): Promise<number> {
     return this.redis.hlen(PREFIX + hash);
+  }
+
+  async push(list: string, value: string, max: number): Promise<void> {
+    await this.redis
+      .multi()
+      .lpush(PREFIX + list, value)
+      .ltrim(PREFIX + list, 0, max - 1)
+      .exec();
+  }
+
+  async range(list: string, count: number): Promise<string[]> {
+    return this.redis.lrange(PREFIX + list, 0, count - 1);
   }
 }

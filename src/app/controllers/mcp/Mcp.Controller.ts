@@ -18,6 +18,7 @@ import type { McpAccess } from 'src/app/services/mcp-oauth/mcpOAuthConfig';
 import { MeliReadService } from 'src/app/services/mcp/MeliReadService';
 import type { IMcpStore } from 'src/app/services/mcp/McpStore';
 import { McpReportsService } from 'src/app/services/mcp/reports/McpReportsService';
+import { ListingEditService } from 'src/app/services/mcp/listings/ListingEditService';
 import { PriceChangePlanService } from 'src/app/services/prices/PriceChangePlanService';
 import { PriceChangeQueueService } from 'src/app/services/prices/PriceChangeQueueService';
 import { createMcpServer } from './createMcpServer';
@@ -55,6 +56,7 @@ export class McpController {
     private readonly meli: MeliReadService,
     private readonly reports: McpReportsService,
     @Inject('IMcpStore') private readonly store: IMcpStore,
+    private readonly listings: ListingEditService,
   ) {}
 
   @Post()
@@ -79,6 +81,7 @@ export class McpController {
         meli: this.meli,
         reports: this.reports,
         store: this.store,
+        listings: this.listings,
       },
       { access },
     );
