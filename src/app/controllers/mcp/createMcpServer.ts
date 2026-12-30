@@ -1,6 +1,10 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { MeliReadService } from 'src/app/services/mcp/MeliReadService';
 import { registerSalesTools, type SalesToolDeps } from './tools/salesTools';
+import {
+  type ListingEditToolDeps,
+  registerListingEditTools,
+} from './tools/listingEditTools';
 import { registerAccountTools } from './tools/accountTools';
 import {
   registerCatalogReadTools,
@@ -12,7 +16,8 @@ import { type PriceToolDeps, registerPriceTools } from './tools/priceTools';
 import { registerPromotionReadTools } from './tools/promotionReadTools';
 import type { ToolContext } from './tools/toolKit';
 
-export interface McpToolDeps extends PriceToolDeps, SalesToolDeps {
+export interface McpToolDeps
+  extends PriceToolDeps, SalesToolDeps, ListingEditToolDeps {
   meli: MeliReadService;
 }
 
@@ -27,6 +32,11 @@ Precios (ver_precios, previsualizar_cambio_precios, encolar_cambio_precios, esta
 
 Ventas, cargos y reportes: leen Mercado Libre en vivo. Los pesados (cargos de un período, ventas por provincia o logística, publicaciones sin ventas, períodos largos) pueden responder status "calculando": esperá un minuto y repetí la misma llamada con los mismos parámetros.
 
+Editar publicaciones (título, descripción, atributos, fotos):
+1. get_listing_content para ver lo actual, qué no se puede editar y qué otras publicaciones comparten el producto.
+2. preview_listing_edit y mostrarle al usuario el antes → después y las advertencias.
+3. Solo si confirma, confirm_listing_edit con ese preview_id. Para deshacer: preview_listing_revert con el edit_id y otra vez confirm_listing_edit.
+
 Consultas: usá las herramientas específicas primero. Si ninguna cubre la pregunta, search_ml_api y después ml_api_request.
 
 Las herramientas que cambian algo solo aparecen si la conexión se hizo con la clave de escritura.`;
@@ -36,7 +46,7 @@ export function createMcpServer(
   context: ToolContext,
 ): McpServer {
   const server = new McpServer(
-    { name: 'mercadolibre-api-soled', version: '2.0.0' },
+    { name: 'mercadolibre-api-soled', version: '2.1.0' },
     { instructions: INSTRUCTIONS },
   );
   registerPriceTools(server, deps, context);
@@ -47,5 +57,6 @@ export function createMcpServer(
   registerLogisticsReadTools(server, deps.meli);
   registerPostSaleReadTools(server, deps.meli);
   registerSalesTools(server, deps, context);
+  registerListingEditTools(server, deps, context);
   return server;
 }
